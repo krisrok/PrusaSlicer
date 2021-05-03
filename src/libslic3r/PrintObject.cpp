@@ -187,6 +187,10 @@ void PrintObject::make_perimeters()
                     LayerRegion &layerm                     = *m_layers[layer_idx]->m_regions[region_id];
                     const LayerRegion &upper_layerm         = *m_layers[layer_idx+1]->m_regions[region_id];
                     const Polygons upper_layerm_polygons    = upper_layerm.slices;
+                    if (layer_idx <= 1)
+                        return;
+                    LayerRegion& lower_layerm = *m_layers[layer_idx - 1]->m_regions[region_id];
+                    const Polygons lower_layerm_polygons = lower_layerm.slices;
                     // Filter upper layer polygons in intersection_ppl by their bounding boxes?
                     // my $upper_layerm_poly_bboxes= [ map $_->bounding_box, @{$upper_layerm_polygons} ];
                     const double total_loop_length      = total_length(upper_layerm_polygons);
@@ -196,6 +200,20 @@ void PrintObject::make_perimeters()
                     const coord_t ext_perimeter_spacing = ext_perimeter_flow.scaled_spacing();
 
                     for (Surface &slice : layerm.slices.surfaces) {
+
+                        const auto slice_polys = to_polygons(slice.expolygon);
+                        const auto slice_area = area(slice_polys);
+                        for (Surface& lower_slice : lower_layerm.slices.surfaces)
+                        {
+                            const auto intersection2 = diff(to_polygons(lower_slice.expolygon), slice_polys);
+                            auto area2 = area(intersection2);
+                            if (area2 < EPSILON)
+                            {
+                                ++slice.extra_perimeters;
+                                break;
+                            }
+                        }
+
                         for (;;) {
                             // compute the total thickness of perimeters
                             const coord_t perimeters_thickness = ext_perimeter_width/2 + ext_perimeter_spacing/2
@@ -207,6 +225,7 @@ void PrintObject::make_perimeters()
                                 offset(slice.expolygon, float(- perimeters_thickness)),
                                 offset(slice.expolygon, float(- perimeters_thickness - critical_area_depth))
                             );
+                            auto layerindex = layerm.layer()->id();
                             // check whether a portion of the upper slices falls inside the critical area
                             const Polylines intersection = intersection_pl(to_polylines(upper_layerm_polygons), critical_area);
                             // only add an additional loop if at least 30% of the slice loop would benefit from it
